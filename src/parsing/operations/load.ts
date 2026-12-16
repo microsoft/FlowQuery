@@ -19,6 +19,7 @@ import Expression from "../expressions/expression";
 import Reference from "../expressions/reference";
 import AsyncFunction from "../functions/async_function";
 import Function from "../functions/function";
+import { policyFetch, resolveFilePath } from "./load_policy";
 import Operation from "./operation";
 
 class Load extends Operation {
@@ -110,9 +111,9 @@ class Load extends Operation {
         if (typeof process === "undefined" || !process.versions?.node) {
             throw new Error("Local file loading is not supported in the browser");
         }
+        const filePath = resolveFilePath(this.from);
         // Dynamic require to prevent webpack from bundling fs
         const fs = eval("require")("fs");
-        const filePath = this.from.replace(/^file:\/\//, "");
         const content = fs.readFileSync(filePath, "utf-8");
         let data: any = null;
         if (this.type instanceof _JSON) {
@@ -154,7 +155,7 @@ class Load extends Operation {
      * Loads data from a URL source (original behavior).
      */
     private async loadFromUrl(): Promise<void> {
-        const result = await fetch(this.from, this.options());
+        const result = await policyFetch(this.from, this.options() as RequestInit);
         let data: any = null;
         if (this.type instanceof _JSON) {
             data = await result.json();

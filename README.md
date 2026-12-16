@@ -1609,6 +1609,33 @@ WITH f WHERE f.name = 'double'
 RETURN f.name AS name, f.description AS description, f.category AS category
 ```
 
+## Securing `LOAD`
+
+`LOAD ... FROM` fetches URLs and reads `file://` sources on behalf of the query author. That is fine for your own queries, but if your application runs queries written by someone else (a shared link, user input, an LLM), install a load policy first so a query cannot reach internal services or read arbitrary files:
+
+```typescript
+import FlowQuery from "flowquery";
+
+FlowQuery.setLoadPolicy({
+    allowedSchemes: ["https:"], // default: ["http:", "https:"]
+    allowFiles: false, // default: true
+    // fileRoot: "/srv/data",      // confine file:// sources to a directory
+    validateUrl: (url) => url.hostname === "api.example.com", // also checked on every redirect
+});
+```
+
+```python
+from flowquery import FlowQuery, LoadPolicy
+
+FlowQuery.set_load_policy(LoadPolicy(
+    allowed_schemes=["https"],
+    allow_files=False,
+    validate_url=lambda url, method: url.host == "api.example.com",
+))
+```
+
+Rejected sources fail the query with a `LoadPolicyError` message. `FlowQuery.resetLoadPolicy()` / `FlowQuery.reset_load_policy()` restores the defaults. Under a restricted policy every redirect hop is re-validated, and credentials are not forwarded to another origin. Browsers do not expose redirect targets, so there a restricted policy refuses redirects instead.
+
 ## Examples
 
 ### Virtual Org Chart

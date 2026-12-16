@@ -7,6 +7,7 @@ import {
 } from "../graph/source_provider";
 import Function from "../parsing/functions/function";
 import { FunctionMetadata } from "../parsing/functions/function_metadata";
+import { LoadPolicy, resetLoadPolicy, setLoadPolicy } from "../parsing/operations/load_policy";
 import Runner from "./runner";
 
 const warned = new Set<string>();
@@ -124,6 +125,20 @@ class FlowQuery extends Runner {
             targetLabel,
             capabilities
         );
+    }
+
+    /**
+     * Restricts what `LOAD ... FROM` may reach (URL schemes, a URL validator
+     * that also sees redirect hops, and local file access). Install a policy
+     * before running queries written by untrusted authors.
+     */
+    static setLoadPolicy(policy: LoadPolicy): void {
+        setLoadPolicy(policy);
+    }
+
+    /** Restores the default (permissive) load policy. */
+    static resetLoadPolicy(): void {
+        resetLoadPolicy();
     }
 }
 

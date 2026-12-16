@@ -59,6 +59,7 @@ from .parsing.functions.function_metadata import (
 from .parsing.functions.memorygraph import MemoryGraph
 from .parsing.functions.predicate_function import PredicateFunction
 from .parsing.functions.reducer_element import ReducerElement
+from .parsing.operations.load_policy import LoadPolicy, LoadPolicyError
 from .parsing.parser import Parser
 from .parsing.statement_info_crawler import (
     ColumnLineage,
@@ -128,5 +129,7 @@ __all__ = [
     "cursor_pages",
     "matches_predicate",
     "normalize_capabilities",
+    "LoadPolicy",
+    "LoadPolicyError",
 ]
 

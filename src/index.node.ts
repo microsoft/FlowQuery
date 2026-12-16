@@ -107,6 +107,9 @@ export type {
 } from "./graph/source_provider";
 export type { SourceOptions, SourceStats, SourcePlan } from "./graph/source_context";
 export type { FunctionContext } from "./parsing/functions/async_function";
+// LOAD security policy
+export { LoadPolicyError } from "./parsing/operations/load_policy";
+export type { LoadPolicy } from "./parsing/operations/load_policy";
 // Declarative writes (change sets sent to a definition's backend function)
 export { WRITE_CONTRACT_VERSION } from "./graph/write_set";
 export type { WriteChange, WriteRequest, WriteResult } from "./graph/write_set";

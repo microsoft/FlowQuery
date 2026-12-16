@@ -13,6 +13,7 @@ from ..parsing.functions.function_metadata import (
     FunctionMetadata,
     get_function_metadata,
 )
+from ..parsing.operations.load_policy import LoadPolicy, reset_load_policy, set_load_policy
 from .runner import Runner
 
 _warned: Set[str] = set()
@@ -82,6 +83,19 @@ class FlowQuery(Runner):
             Function metadata or None
         """
         return get_function_metadata(name.lower())
+
+    @staticmethod
+    def set_load_policy(policy: LoadPolicy) -> None:
+        """Restrict what ``LOAD ... FROM`` may reach (URL schemes, a URL
+        validator that also sees redirect hops, and local file access).
+        Install a policy before running queries written by untrusted authors.
+        """
+        set_load_policy(policy)
+
+    @staticmethod
+    def reset_load_policy() -> None:
+        """Restore the default (permissive) load policy."""
+        reset_load_policy()
 
     @staticmethod
     def register_node_source(label: str, provider: Any) -> None:

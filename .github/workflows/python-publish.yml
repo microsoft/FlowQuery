@@ -31,7 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          # On release events github.sha is the commit the tag pointed at when
+          # the release was published; immutable, unlike the tag name.
+          ref: ${{ github.event_name == 'release' && github.sha || github.ref }}
+          persist-credentials: false
 
       - name: Verify version matches the release tag
         if: github.event_name == 'release'
@@ -50,10 +53,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install build dependencies
-        run: pip install build
+        run: pip install --require-hashes --no-deps -r ../.github/requirements/python-build.txt
 
       - name: Build package
-        run: python -m build
+        run: python -m build --no-isolation
 
       - name: Upload distribution artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

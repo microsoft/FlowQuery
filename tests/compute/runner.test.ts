@@ -5,6 +5,7 @@ import Node from "../../src/graph/node";
 import Relationship from "../../src/graph/relationship";
 import AsyncFunction from "../../src/parsing/functions/async_function";
 import { FunctionDef } from "../../src/parsing/functions/function_metadata";
+import { resetLoadPolicy, setLoadPolicy } from "../../src/parsing/operations/load_policy";
 
 // Test classes for CALL operation tests - defined at module level for Prettier compatibility
 @FunctionDef({
@@ -6225,6 +6226,122 @@ test("Test load json from local file with f-string path", async () => {
         fs.unlinkSync(filePath);
         fs.rmdirSync(tmpDir);
     }
+});
+
+describe("Load policy", () => {
+    const fs = require("fs");
+    const path = require("path");
+    const os = require("os");
+    const http = require("http");
+
+    afterEach(() => resetLoadPolicy());
+
+    test("rejects non-http(s) URL schemes", async () => {
+        const runner = new Runner('load json from "ftp://example.com/data.json" as d return d');
+        await expect(runner.run()).rejects.toThrow("URL scheme 'ftp:' is not allowed");
+    });
+
+    test("treats undefined policy fields as defaults", async () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowquery-test-"));
+        const filePath = path.join(tmpDir, "data.json");
+        fs.writeFileSync(filePath, JSON.stringify({ ok: true }));
+        try {
+            setLoadPolicy({
+                allowedSchemes: undefined,
+                fileRoot: undefined,
+                validateUrl: undefined,
+            });
+            const fileUri = "file://" + filePath.replace(/\\/g, "/");
+            const runner = new Runner(`load json from "${fileUri}" as d return d.ok as ok`);
+            await runner.run();
+            expect(runner.results).toEqual([{ ok: true }]);
+        } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+    });
+
+    test("rejects file access when files are disabled", async () => {
+        setLoadPolicy({ allowFiles: false });
+        const runner = new Runner('load json from "file:///tmp/data.json" as d return d');
+        await expect(runner.run()).rejects.toThrow("Loading local files is disabled");
+    });
+
+    test("confines file access to the file root", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "flowquery-root-"));
+        const outside = fs.mkdtempSync(path.join(os.tmpdir(), "flowquery-outside-"));
+        fs.writeFileSync(path.join(root, "in.json"), JSON.stringify({ ok: true }));
+        fs.writeFileSync(path.join(outside, "secret.json"), JSON.stringify({ ok: false }));
+        try {
+            setLoadPolicy({ fileRoot: root });
+            const inside = new Runner('load json from "file://in.json" as d return d.ok as ok');
+            await inside.run();
+            expect(inside.results).toEqual([{ ok: true }]);
+
+            const traversal = `file://../${path.basename(outside)}/secret.json`;
+            const escape = new Runner(`load json from "${traversal}" as d return d`);
+            await expect(escape.run()).rejects.toThrow("outside the allowed file root");
+
+            const absolute = "file://" + path.join(outside, "secret.json").replace(/\\/g, "/");
+            const escapeAbs = new Runner(`load json from "${absolute}" as d return d`);
+            await expect(escapeAbs.run()).rejects.toThrow("outside the allowed file root");
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+            fs.rmSync(outside, { recursive: true, force: true });
+        }
+    });
+
+    test("validateUrl is applied to redirect hops", async () => {
+        const listen = async (handler: (req: any, res: any) => void) => {
+            const s = http.createServer(handler);
+            await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
+            return s;
+        };
+        const json = (res: any, body: unknown) => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify(body));
+        };
+        // A different port is a different origin.
+        const echo = await listen((req, res) =>
+            json(res, { auth: req.headers.authorization ?? null })
+        );
+        const echoPort = echo.address().port;
+        const server = await listen((req, res) => {
+            if (req.url === "/redirect") {
+                res.writeHead(302, { Location: "http://localhost:1/blocked" });
+                res.end();
+            } else if (req.url === "/cross-origin") {
+                res.writeHead(302, { Location: `http://127.0.0.1:${echoPort}/echo` });
+                res.end();
+            } else {
+                json(res, { ok: true });
+            }
+        });
+        const port = server.address().port;
+        try {
+            setLoadPolicy({ validateUrl: (url) => url.hostname === "127.0.0.1" });
+            const allowed = new Runner(
+                `load json from "http://127.0.0.1:${port}/data" as d return d.ok as ok`
+            );
+            await allowed.run();
+            expect(allowed.results).toEqual([{ ok: true }]);
+
+            const redirected = new Runner(
+                `load json from "http://127.0.0.1:${port}/redirect" as d return d`
+            );
+            await expect(redirected.run()).rejects.toThrow(
+                "URL http://localhost:1/blocked is not allowed by the load policy"
+            );
+
+            const crossOrigin = new Runner(
+                `load json from "http://127.0.0.1:${port}/cross-origin" headers { Authorization: 'Bearer secret' } as d return d.auth as auth`
+            );
+            await crossOrigin.run();
+            expect(crossOrigin.results).toEqual([{ auth: null }]);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            await new Promise((resolve) => echo.close(resolve));
+        }
+    });
 });
 
 // ============================================================

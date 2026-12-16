@@ -30,6 +30,7 @@ interface AppState {
     lineage: LineageReport | null;
     provenance: RowProvenance[];
     error: string | null;
+    notice: string | null;
     shareLink: string;
     graphOpen: boolean;
     running: boolean;
@@ -43,6 +44,7 @@ export class App extends React.Component<Record<string, never>, AppState> {
         lineage: null,
         provenance: [],
         error: null,
+        notice: null,
         shareLink: "",
         graphOpen: false,
         running: false,
@@ -52,25 +54,14 @@ export class App extends React.Component<Record<string, never>, AppState> {
         const query = window.location.search;
         if (query && query.length > 1) {
             const compressed = query.substring(1);
+            // Shared links only prefill the editor: running a query can issue
+            // network requests (LOAD ... FROM), so the visitor must start it.
             Compression.decompress(compressed)
                 .then((statement) => {
-                    this.setState({ input: statement, running: true });
-                    const fq = new FlowQuery(statement, null, null, { provenance: true });
-                    fq.run()
-                        .then(() => {
-                            this.setState({
-                                results: fq.results,
-                                metadata: fq.metadata,
-                                lineage: fq.lineage(),
-                                provenance: fq.provenance,
-                            });
-                        })
-                        .catch((e: unknown) => {
-                            this.setState({ error: e instanceof Error ? e.message : String(e) });
-                        })
-                        .finally(() => {
-                            this.setState({ running: false });
-                        });
+                    this.setState({
+                        input: statement,
+                        notice: "Shared query loaded. Review it, then press Run to execute it.",
+                    });
                 })
                 .catch((e) => {
                     console.error("Failed to decompress URL query:", e);
@@ -82,6 +73,7 @@ export class App extends React.Component<Record<string, never>, AppState> {
         if (this.state.running) return;
         this.setState({
             error: null,
+            notice: null,
             results: [],
             metadata: null,
             lineage: null,
@@ -121,13 +113,24 @@ export class App extends React.Component<Record<string, never>, AppState> {
             lineage: null,
             provenance: [],
             error: null,
+            notice: null,
             shareLink: "",
         });
     };
 
     render() {
-        const { input, results, metadata, lineage, provenance, error, shareLink, graphOpen, running } =
-            this.state;
+        const {
+            input,
+            results,
+            metadata,
+            lineage,
+            provenance,
+            error,
+            notice,
+            shareLink,
+            graphOpen,
+            running,
+        } = this.state;
 
         return (
             <FluentProvider
@@ -194,6 +197,7 @@ export class App extends React.Component<Record<string, never>, AppState> {
                             ))}
                     </div>
                 )}
+                {notice && <Text style={{ padding: "4px 0" }}>{notice}</Text>}
                 {error && (
                     <Text style={{ color: "red", fontFamily: "monospace", padding: "4px 0" }}>
                         {error}

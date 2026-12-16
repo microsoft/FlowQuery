@@ -8,6 +8,7 @@ from flowquery.graph.relationship import Relationship
 from flowquery.graph.database import Database
 from flowquery.parsing.functions.async_function import AsyncFunction
 from flowquery.parsing.functions.function_metadata import FunctionDef
+from flowquery.parsing.operations.load_policy import LoadPolicy, reset_load_policy, set_load_policy
 
 
 # Test classes for CALL operation tests
@@ -7467,6 +7468,105 @@ class TestLocalFileLoading:
             results = runner.results
             assert len(results) == 1
             assert results[0] == {"value": 42}
+
+
+class TestLoadPolicy:
+    """Tests for the LOAD security policy."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_policy(self):
+        yield
+        reset_load_policy()
+
+    @pytest.mark.asyncio
+    async def test_rejects_non_http_schemes(self):
+        runner = Runner('load json from "ftp://example.com/data.json" as d return d')
+        with pytest.raises(RuntimeError, match="URL scheme 'ftp:' is not allowed"):
+            await runner.run()
+
+    @pytest.mark.asyncio
+    async def test_rejects_files_when_disabled(self):
+        set_load_policy(LoadPolicy(allow_files=False))
+        runner = Runner('load json from "file:///tmp/data.json" as d return d')
+        with pytest.raises(RuntimeError, match="Loading local files is disabled"):
+            await runner.run()
+
+    @pytest.mark.asyncio
+    async def test_confines_files_to_root(self):
+        import json
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            with open(os.path.join(root, "in.json"), "w") as f:
+                json.dump({"ok": True}, f)
+            with open(os.path.join(outside, "secret.json"), "w") as f:
+                json.dump({"ok": False}, f)
+            set_load_policy(LoadPolicy(file_root=root))
+
+            inside = Runner('load json from "file://in.json" as d return d.ok as ok')
+            await inside.run()
+            assert inside.results == [{"ok": True}]
+
+            traversal = f"file://../{os.path.basename(outside)}/secret.json"
+            with pytest.raises(RuntimeError, match="outside the allowed file root"):
+                await Runner(f'load json from "{traversal}" as d return d').run()
+
+            absolute = "file://" + os.path.join(outside, "secret.json").replace("\\", "/")
+            with pytest.raises(RuntimeError, match="outside the allowed file root"):
+                await Runner(f'load json from "{absolute}" as d return d').run()
+
+    @pytest.mark.asyncio
+    async def test_validate_url_applies_to_redirects(self):
+        from aiohttp import web
+
+        async def start(app):
+            app_runner = web.AppRunner(app)
+            await app_runner.setup()
+            site = web.TCPSite(app_runner, "127.0.0.1", 0)
+            await site.start()
+            return app_runner, site._server.sockets[0].getsockname()[1]
+
+        async def echo(request):
+            return web.json_response({"auth": request.headers.get("Authorization")})
+
+        # A different port is a different origin.
+        echo_app = web.Application()
+        echo_app.router.add_get("/echo", echo)
+        echo_runner, echo_port = await start(echo_app)
+
+        async def data(_request):
+            return web.json_response({"ok": True})
+
+        async def redirect(_request):
+            raise web.HTTPFound("http://localhost:1/blocked")
+
+        async def cross_origin(_request):
+            raise web.HTTPFound(f"http://127.0.0.1:{echo_port}/echo")
+
+        app = web.Application()
+        app.router.add_get("/data", data)
+        app.router.add_get("/redirect", redirect)
+        app.router.add_get("/cross-origin", cross_origin)
+        app_runner, port = await start(app)
+        try:
+            set_load_policy(LoadPolicy(validate_url=lambda url, method: url.host == "127.0.0.1"))
+            allowed = Runner(f'load json from "http://127.0.0.1:{port}/data" as d return d.ok as ok')
+            await allowed.run()
+            assert allowed.results == [{"ok": True}]
+
+            with pytest.raises(RuntimeError, match="http://localhost:1/blocked is not allowed"):
+                await Runner(f'load json from "http://127.0.0.1:{port}/redirect" as d return d').run()
+
+            cross_origin_runner = Runner(
+                f'load json from "http://127.0.0.1:{port}/cross-origin" '
+                "headers { Authorization: 'Bearer secret' } as d return d.auth as auth"
+            )
+            await cross_origin_runner.run()
+            assert cross_origin_runner.results == [{"auth": None}]
+        finally:
+            await app_runner.cleanup()
+            await echo_runner.cleanup()
 
 
 class TestSubqueryExpressions:

@@ -20,6 +20,7 @@ from ..components.post import Post
 from ..components.text import Text
 from ..expressions.binding_reference import BindingReference
 from ..functions.async_function import AsyncFunction
+from .load_policy import policy_request, resolve_file_path
 from .operation import Operation
 
 
@@ -116,7 +117,7 @@ class Load(Operation):
 
     async def _load_from_file(self) -> None:
         """Loads data from a local file (file:// protocol)."""
-        file_path = self.from_.removeprefix("file://")
+        file_path = resolve_file_path(self.from_)
         content = Path(file_path).read_text(encoding="utf-8")
         if isinstance(self.type, JSONComponent):
             data: Any = json.loads(content)
@@ -163,12 +164,8 @@ class Load(Operation):
             if "Accept-Encoding" not in headers:
                 headers["Accept-Encoding"] = "gzip, deflate"
 
-            async with session.request(
-                method,
-                self.from_,
-                headers=headers,
-                data=body
-            ) as response:
+            response = await policy_request(session, method, self.from_, headers, body)
+            async with response:
                 if isinstance(self.type, JSONComponent):
                     data = await response.json()
                 elif isinstance(self.type, Text):

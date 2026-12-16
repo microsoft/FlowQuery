@@ -20,6 +20,12 @@
     "onCommand:extension.runFlowQueryStatement"
   ],
   "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In untrusted workspaces, $KEY substitutions from a .env file next to the query are not applied."
+    }
+  },
   "contributes": {
     "commands": [
       {

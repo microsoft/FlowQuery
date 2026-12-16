@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build-docs:
     runs-on: ubuntu-latest
@@ -11,20 +14,25 @@ jobs:
       group: flowquery-docs-${{ github.ref_name }}
       cancel-in-progress: false
     permissions:
+      # Push the rebuilt docs commit.
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Keep the token out of .git/config so dependency code run by
+          # later steps cannot read it; the push step passes it explicitly.
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
       - name: Install root dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Install flowquery-app dependencies
         working-directory: flowquery-app
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Clean Vite output
         run: rm -rf docs/assets docs/index.html
@@ -36,9 +44,12 @@ jobs:
       - name: Commit docs changes
         env:
           HUSKY: "0"
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${AUTH_HEADER#AUTHORIZATION: basic }"
           git add docs/
 
           if git diff --staged --quiet; then
@@ -48,11 +59,11 @@ jobs:
           git commit -m "chore: rebuild docs [skip ci]"
 
           for attempt in 1 2 3; do
-            git fetch origin main:refs/remotes/origin/main
+            git -c http.extraheader="$AUTH_HEADER" fetch origin main:refs/remotes/origin/main
 
             if ! git rebase origin/main; then
               git rebase --abort || true
-            elif git push origin HEAD:main; then
+            elif git -c http.extraheader="$AUTH_HEADER" push origin HEAD:main; then
               break
             fi
 

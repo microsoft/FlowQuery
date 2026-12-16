@@ -72,6 +72,9 @@ jobs:
     environment:
       name: testpypi
       url: https://test.pypi.org/p/flowquery
+    permissions:
+      # PyPI trusted publishing (OIDC); no long-lived API token.
+      id-token: write
 
     steps:
       - name: Download distribution artifacts
@@ -84,8 +87,6 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
-          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
-          attestations: false
           skip-existing: true
 
   publish-pypi:
@@ -99,6 +100,9 @@ jobs:
     environment:
       name: pypi
       url: https://pypi.org/p/flowquery
+    permissions:
+      # PyPI trusted publishing (OIDC); no long-lived API token.
+      id-token: write
 
     steps:
       - name: Download distribution artifacts
@@ -110,7 +114,5 @@ jobs:
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
-          attestations: false
           # A re-run rebuilds an already-uploaded version; warn instead of failing.
           skip-existing: true

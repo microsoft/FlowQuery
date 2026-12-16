@@ -70,22 +70,53 @@ test("Test unwind and return", async () => {
     expect(results[2]).toEqual({ num: 3 });
 });
 
-test("Test load and return", async () => {
-    const runner = new Runner(
-        'load json from "https://jsonplaceholder.typicode.com/todos" as todo return todo'
-    );
-    await runner.run();
-    const results = runner.results;
-    expect(results.length).toBeGreaterThan(0);
-});
+describe("Load from URL", () => {
+    const http = require("http");
+    let server: any;
+    let baseUrl = "";
 
-test("Test load with post and return", async () => {
-    const runner = new Runner(
-        'load json from "https://jsonplaceholder.typicode.com/posts" post {userId: 1} as data return data'
-    );
-    await runner.run();
-    const results = runner.results;
-    expect(results.length).toBe(1);
+    beforeAll(async () => {
+        server = http.createServer((req: any, res: any) => {
+            let body = "";
+            req.on("data", (chunk: string) => (body += chunk));
+            req.on("end", () => {
+                res.writeHead(req.method === "POST" ? 201 : 200, {
+                    "Content-Type": "application/json",
+                });
+                const payload =
+                    req.method === "POST"
+                        ? { ...JSON.parse(body), id: 101 }
+                        : [
+                              { id: 1, title: "first" },
+                              { id: 2, title: "second" },
+                          ];
+                res.end(JSON.stringify(payload));
+            });
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+    });
+
+    afterAll(async () => {
+        await new Promise((resolve) => server.close(resolve));
+    });
+
+    test("Test load and return", async () => {
+        const runner = new Runner(`load json from "${baseUrl}/todos" as todo return todo`);
+        await runner.run();
+        const results = runner.results;
+        expect(results.length).toBeGreaterThan(0);
+    });
+
+    test("Test load with post and return", async () => {
+        const runner = new Runner(
+            `load json from "${baseUrl}/posts" post {userId: 1} as data return data`
+        );
+        await runner.run();
+        const results = runner.results;
+        expect(results.length).toBe(1);
+        expect(results[0]).toEqual({ data: { userId: 1, id: 101 } });
+    });
 });
 
 test("Test aggregated return", async () => {
@@ -5741,27 +5772,40 @@ test("Test filter pass-down with WHERE OR does not extract predicates", async ()
 });
 
 test("Test virtual node with dynamic API filtering via parameter pass-down", async () => {
-    // Create a virtual node that loads a specific todo from jsonplaceholder
-    // based on the $id parameter passed down from the MATCH constraint.
-    await new Runner(`
-        CREATE VIRTUAL (:Todo) AS {
-            load json from f"https://jsonplaceholder.typicode.com/todos/{coalesce($id, 1)}" as todo
-            return todo.id AS id, todo.title AS title, todo.completed AS completed, todo.userId AS userId
-        }
-    `).run();
+    const http = require("http");
+    const server = http.createServer((req: any, res: any) => {
+        const id = Number(req.url.split("/").pop());
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id, title: `todo ${id}`, completed: id % 2 === 1, userId: 1 }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // Create a virtual node that loads a specific todo from the API
+        // based on the $id parameter passed down from the MATCH constraint.
+        await new Runner(`
+            CREATE VIRTUAL (:Todo) AS {
+                load json from f"${baseUrl}/todos/{coalesce($id, 1)}" as todo
+                return todo.id AS id, todo.title AS title, todo.completed AS completed, todo.userId AS userId
+            }
+        `).run();
 
-    // Query a specific todo by ID — the $id parameter is passed to the API URL
-    const runner = new Runner(`
-        match (t:Todo {id: 3})
-        return t.id AS id, t.title AS title, t.completed AS completed, t.userId AS userId
-    `);
-    await runner.run();
-    const results = runner.results;
-    expect(results.length).toBe(1);
-    expect(results[0].id).toBe(3);
-    expect(typeof results[0].title).toBe("string");
-    expect(typeof results[0].completed).toBe("boolean");
-    expect(typeof results[0].userId).toBe("number");
+        // Query a specific todo by ID: the $id parameter is passed to the API URL
+        const runner = new Runner(`
+            match (t:Todo {id: 3})
+            return t.id AS id, t.title AS title, t.completed AS completed, t.userId AS userId
+        `);
+        await runner.run();
+        const results = runner.results;
+        expect(results.length).toBe(1);
+        expect(results[0].id).toBe(3);
+        expect(typeof results[0].title).toBe("string");
+        expect(typeof results[0].completed).toBe("boolean");
+        expect(typeof results[0].userId).toBe("number");
+    } finally {
+        await new Runner("DELETE VIRTUAL (:Todo)").run();
+        await new Promise((resolve) => server.close(resolve));
+    }
 });
 
 // ============================================================

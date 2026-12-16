@@ -18,6 +18,8 @@ jobs:
     permissions:
       # Push the version bump commit and create the GitHub release.
       contents: write
+      # Start the npm and PyPI publish workflows.
+      actions: write
     concurrency:
       group: flowquery-release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -154,7 +156,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          token: ${{ secrets.PAT_TOKEN }}
+          token: ${{ github.token }}
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ steps.version.outputs.sha }}
           name: Release ${{ steps.version.outputs.tag }}
@@ -177,3 +179,15 @@ jobs:
           # Uploading all five assets at once trips GitHub's "Error creating
           # asset temp dir" server error; serialise them instead.
           preserve_order: true
+
+      # A release created with GITHUB_TOKEN does not emit `release` events
+      # to other workflows, but workflow_dispatch is allowed, so start the
+      # publish workflows explicitly for the release commit.
+      - name: Publish to npm and PyPI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          gh workflow run npm-publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG" -f sha="$SHA"
+          gh workflow run python-publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f target=pypi -f tag="$TAG" -f sha="$SHA"

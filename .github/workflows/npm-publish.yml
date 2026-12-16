@@ -3,6 +3,17 @@ name: Publish to npm
 on:
   release:
     types: [published]
+  # Started by release.yml for the release commit.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.95)"
+        required: true
+        type: string
+      sha:
+        description: "Commit SHA the release tag points at"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,14 +28,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The commit the release tag pointed at when the release was
-          # published; immutable, unlike the tag name, which can be moved.
-          ref: ${{ github.sha }}
+          # The release commit: immutable, unlike the tag name, which can be
+          # moved. On release events github.sha is the commit the tag pointed
+          # at when the release was published.
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       - name: Verify version matches the release tag
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if [ "v${VERSION}" != "${TAG}" ]; then

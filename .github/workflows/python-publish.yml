@@ -1,8 +1,8 @@
 name: Publish Python Package to PyPI
 
 # The Python package is versioned in lockstep with the TypeScript package:
-# release.yml bumps both versions and publishes a GitHub release, which
-# triggers this workflow (and npm-publish.yml) to publish that version.
+# release.yml bumps both versions, publishes a GitHub release and then starts
+# this workflow (and npm-publish.yml) for the release commit.
 on:
   release:
     types: [published]
@@ -16,6 +16,14 @@ on:
         options:
           - testpypi
           - pypi
+      tag:
+        description: "Release tag to verify against (optional)"
+        required: false
+        type: string
+      sha:
+        description: "Commit SHA to build (optional; defaults to the selected ref)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,15 +39,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # On release events github.sha is the commit the tag pointed at when
-          # the release was published; immutable, unlike the tag name.
-          ref: ${{ github.event_name == 'release' && github.sha || github.ref }}
+          # The release commit: immutable, unlike the tag name. On release
+          # events github.sha is the commit the tag pointed at when the
+          # release was published.
+          ref: ${{ github.event_name == 'release' && github.sha || inputs.sha || github.ref }}
           persist-credentials: false
 
       - name: Verify version matches the release tag
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.tag != ''
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           VERSION=$(grep -Po '(?<=^version = ")[^"]+' pyproject.toml)
           if [ "v${VERSION}" != "${TAG}" ]; then
